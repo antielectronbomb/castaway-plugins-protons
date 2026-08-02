@@ -56,7 +56,7 @@ public Plugin myinfo = {
 };
 
 #define MAX_NETWORKED_ENTITIES 2048
-#define MAX_VARIANTS 3 // not including base version, increase as needed
+#define MAX_VARIANTS 8 // not including base version, increase as needed
 #define BALANCE_CIRCUIT_METAL 15
 #define BALANCE_CIRCUIT_DAMAGE 20.0
 #define BALANCE_CIRCUIT_RECOVERY 0.67
@@ -241,6 +241,7 @@ enum struct Player {
 	float resupply_time;
 	int headshot_frame;
 	bool hit_by_headshot;
+	int ambassador_kill_frame;
 	int projectile_touch_frame;
 	int projectile_touch_entity;
 	int beggars_ammo;
@@ -731,6 +732,8 @@ public void OnPluginStart() {
 	// Specific weapons
 	ItemDefine("airstrike", "Airstrike_PreTB", CLASSFLAG_SOLDIER, Wep_Airstrike);
 	ItemDefine("ambassador", "Ambassador_PreJI", CLASSFLAG_SPY, Wep_Ambassador);
+	ItemVariant(Wep_Ambassador, "Ambassador_PreJune2009");
+	ItemVariant(Wep_Ambassador, "Ambassador_Release");
 	ItemDefine("amputator", "Amputator_PreTB", CLASSFLAG_MEDIC, Wep_Amputator);
 	ItemVariant(Wep_Amputator, "Amputator_PreTB_Historical");
 	ItemDefine("atomizer", "Atomizer_PreJI", CLASSFLAG_SCOUT, Wep_Atomizer);
@@ -2023,6 +2026,25 @@ public void OnGameFrame() {
 					}
 
 					{
+						// cancel machina penetration sounds with 2009 ambassador variants
+
+						if (GetItemVariant(Wep_Ambassador) >= 1) {
+							weapon = GetEntPropEnt(idx, Prop_Send, "m_hActiveWeapon");
+
+							if (weapon > 0) {
+
+								if (
+									(GetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex") == 61 ||
+									GetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex") == 1006) &&
+									players[idx].ambassador_kill_frame + 1 == GetGameTickCount()
+								) {
+									EmitGameSoundToAll("Game.PenetrationKill", idx, SND_STOP);
+								}
+							}
+						}
+					}
+
+					{
 						// release spycicle prevent melting when hit by fire while taunting
 						if (GetItemVariant(Wep_Spycicle) == 1) {
 							weapon = GetEntPropEnt(idx, Prop_Send, "m_hActiveWeapon");
@@ -2554,9 +2576,16 @@ public void ApplyRevertsToItem(int entity) {
 
 	// part 1
 	switch (index) {
-		case 61, 1006: { if (ItemIsEnabled(Wep_Ambassador)) {
-			TF2Attrib_SetByDefIndex(entity, 868, 0.0); // crit dmg falloff
-		}}
+		case 61, 1006: {
+			// common
+			if (ItemIsEnabled(Wep_Ambassador)) {
+				TF2Attrib_SetByDefIndex(entity, 868, 0.0); // crit dmg falloff
+			}
+			// specific
+			if (GetItemVariant(Wep_Ambassador) >= 1) {
+				TF2Attrib_SetByDefIndex(entity, 266, 1.0); // projectile_penetration
+			}
+		}
 		case 450: { if (GetItemVariant(Wep_Atomizer) == 0) {
 			TF2Attrib_SetByDefIndex(entity, 5, 1.30); // fire rate penalty
 			TF2Attrib_SetByDefIndex(entity, 138, 0.80); // dmg penalty vs players
@@ -3235,6 +3264,10 @@ public Action Event_OnPlayerSpawn(Event event, const char[] name, bool dontBroad
 
 public Action Event_OnPlayerDeath(Event event, const char[] name, bool dontBroadcast) {
 	int client = GetClientOfUserId(GetEventInt(event, "userid"));
+	int attacker = GetClientOfUserId(GetEventInt(event, "attacker"));
+	int victim = GetClientOfUserId(GetEventInt(event, "userid"));
+	int weapon;
+	char class[64];
 
 	// 1 second sentry disable if wrangler shield active and engineer dies.
 	if (
@@ -3258,6 +3291,69 @@ public Action Event_OnPlayerDeath(Event event, const char[] name, bool dontBroad
 			SetEntProp(sentry, Prop_Send, "m_bPlayerControlled", 0);
 		}
 	}
+
+	if (
+		client > 0 &&
+		client <= MaxClients &&
+		attacker > 0 &&
+		attacker <= MaxClients &&
+		IsClientInGame(client) &&
+		IsClientInGame(attacker)
+	) {
+		if (
+			client != attacker &&
+			(GetEventInt(event, "death_flags") & TF_DEATH_FEIGN_DEATH) == 0 &&
+			GetEventInt(event, "inflictor_entindex") == attacker && // make sure it wasn't a "finished off" kill
+			IsPlayerAlive(attacker)
+		) {
+			{
+				// ambassador machina sound fix
+
+				if (StrEqual(class, "tf_weapon_revolver")) {
+					// track ambassador kills for cancelling machina penetration sounds
+					if (
+						GetItemVariant(Wep_Ambassador) >= 1 &&
+						GetEventInt(event, "attacker") != -1 &&
+						GetEventInt(event, "playerpenetratecount") > 0
+					) {
+						players[attacker].ambassador_kill_frame = GetGameTickCount();
+					}
+				}
+			}
+
+			{
+				// ambassador headshot kill icon
+
+				if (
+					GetEventInt(event, "customkill") != TF_CUSTOM_HEADSHOT &&
+					(
+						(	// redundant check for default ambassador revert just in case the dhook method does not work or gets broken in the next tf2 update
+							GetItemVariant(Wep_Ambassador) == 0 &&
+							players[attacker].headshot_frame == GetGameTickCount() 
+						) ||
+						(	// make sure headshot kill icon pops up when victims are killed from rapid fire headshots
+							GetItemVariant(Wep_Ambassador) >= 1 &&
+							players[attacker].headshot_frame <= GetGameTickCount() + 66 &&
+							players[victim].hit_by_headshot
+						)
+					)
+				) {
+					weapon = GetEntPropEnt(attacker, Prop_Send, "m_hActiveWeapon");
+
+					if (weapon > 0) {
+						GetEntityClassname(weapon, class, sizeof(class));
+						if (
+							ItemIsEnabled(Wep_Ambassador) &&
+							StrEqual(class, "tf_weapon_revolver")
+						) {
+							event.SetInt("customkill", TF_CUSTOM_HEADSHOT);
+							return Plugin_Changed;
+						}
+					}
+				}
+			}
+		}
+	}	
 	return Plugin_Continue;
 }
 
@@ -4058,7 +4154,11 @@ Action SDKHookCB_TraceAttack(
 	) {
 		if (hitgroup == 1) {
 			if (
-				damage_type & DMG_USE_HITLOCATIONS != 0 ||
+				( // hit tracking for ambassador
+					damage_type & DMG_USE_HITLOCATIONS != 0 ||
+					GetItemVariant(Wep_Ambassador) >= 1 &&
+					player_weapons[attacker][Wep_Ambassador]
+				) ||
 				TF2_GetPlayerClass(attacker) == TFClass_Sniper
 			) {
 				players[attacker].headshot_frame = GetGameTickCount();
@@ -4522,6 +4622,36 @@ Action SDKHookCB_OnTakeDamage(
 					players[victim].hit_by_headshot
 				) {
 					players[attacker].bazaar_shot = BAZAAR_GAIN;
+				}
+			}
+
+			{
+				// Ambassador reverts: allow crits/mini-crits on headshot with no cooldown
+				if (
+					ItemIsEnabled(Wep_Ambassador) &&
+					StrEqual(class, "tf_weapon_revolver") &&
+					players[attacker].headshot_frame == GetGameTickCount() &&
+					players[victim].hit_by_headshot &&
+					(	
+						GetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex") == 61 ||
+						GetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex") == 1006
+					)
+				) {
+					if (GetItemVariant(Wep_Ambassador) == 1) {
+						// full crits
+						damage_type |= DMG_CRIT;
+						// PrintToChatAll("full crit no cooldown triggered");
+						return Plugin_Changed;
+					} else if (
+						GetItemVariant(Wep_Ambassador) == 2 &&
+						!PlayerIsCritboosted(attacker)
+					) {
+						// mini-crits
+						damage_type &= ~DMG_CRIT;
+						TF2_AddCondition(victim, TFCond_MarkedForDeathSilent, 0.001, 0);
+						// PrintToChatAll("minicrit no cooldown triggered");
+						return Plugin_Changed;
+					}
 				}
 			}
 
