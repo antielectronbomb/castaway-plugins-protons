@@ -290,6 +290,8 @@ enum struct Player {
 	bool was_jump_key_pressed;
 	bool blast_jump_sound_loop;
 	int bunnyhop_frame;
+	float sniper_quickscope_fov_time;
+	bool sniper_quickscope_modified;
 }
 
 enum struct Entity {
@@ -340,7 +342,6 @@ ConVar cvar_ref_weapon_medigun_charge_rate;
 MemoryPatch patch_RevertDragonsFury_CenterHitForBonusDmg;
 MemoryPatch patch_RevertFlamethrowers_Density_DmgScale;
 MemoryPatch patch_RevertFlamethrowers_Density_OnCollide;
-MemoryPatch patch_RevertSniperQuickscopeDelay;
 MemoryPatch patch_RevertIronBomber_PipeHitbox;
 
 MemoryPatch patch_RevertMadMilk_ChgFloatAddr;
@@ -403,6 +404,7 @@ DynamicHook dhook_CBaseCombatWeapon_Deploy;
 DynamicHook dhook_CBaseCombatWeapon_Holster;
 DynamicHook dhook_CTFWeaponBase_GetSpeedMod;
 DynamicHook dhook_CTFGameRules_PlayerMayCapturePoint;
+DynamicHook dhook_CTFSniperRifle_CanFireCriticalShot;
 
 DynamicDetour dhook_CTFPlayer_CanDisguise;
 DynamicDetour dhook_CTFPlayer_CalculateMaxSpeed;
@@ -485,9 +487,7 @@ enum
 	Feat_Medigun, // All Mediguns
 	Feat_Minigun, // All Miniguns
 	Feat_Sentry, // All Sentry Guns
-#if defined MEMORY_PATCHES
 	Feat_SniperQuickscope, // Sniper 200ms Quickscope Delay Revert
-#endif
 	Feat_SniperRifle, // All Sniper Rifles
 	Feat_Stickybomb, // All Stickybomb Launchers
 	Feat_Sword, // All Swords
@@ -692,9 +692,7 @@ public void OnPluginStart() {
 	ItemDefine("medigun", "Medigun_PreMYM", CLASSFLAG_MEDIC, Feat_Medigun);
 	ItemDefine("miniramp", "Minigun_ramp_PreLW", CLASSFLAG_HEAVY, Feat_Minigun);
 	ItemDefine("sentry", "Sentry_PreTB", CLASSFLAG_ENGINEER, Feat_Sentry);
-#if defined MEMORY_PATCHES	
 	ItemDefine("sniperquickscope", "SniperQuickscope_Pre2008", CLASSFLAG_SNIPER | ITEMFLAG_DISABLED, Feat_SniperQuickscope);
-#endif
 	ItemDefine("sniperrifles", "SniperRifle_PreLW", CLASSFLAG_SNIPER, Feat_SniperRifle);
 	ItemDefine("stickybomb", "Stickybomb_PreLW", CLASSFLAG_DEMOMAN | ITEMFLAG_DISABLED, Feat_Stickybomb);
 	ItemDefine("swords", "Swords_PreTB", CLASSFLAG_DEMOMAN, Feat_Sword);
@@ -1023,6 +1021,7 @@ public void OnPluginStart() {
 		dhook_CBaseCombatWeapon_Holster = DynamicHook.FromConf(conf, "CBaseCombatWeapon::Holster");
 		dhook_CTFWeaponBase_GetSpeedMod = DynamicHook.FromConf(conf, "CTFWeaponBase::GetSpeedMod");
 		dhook_CTFGameRules_PlayerMayCapturePoint = DynamicHook.FromConf(conf, "CTFGameRules::PlayerMayCapturePoint");
+		dhook_CTFSniperRifle_CanFireCriticalShot = DynamicHook.FromConf(conf, "CTFSniperRifle::CanFireCriticalShot");
 
 		dhook_CTFPlayer_CanDisguise = DynamicDetour.FromConf(conf, "CTFPlayer::CanDisguise");
 		dhook_CTFPlayer_CalculateMaxSpeed = DynamicDetour.FromConf(conf, "CTFPlayer::TeamFortress_CalculateMaxSpeed");
@@ -1073,7 +1072,6 @@ public void OnPluginStart() {
 		patch_RevertDragonsFury_CenterHitForBonusDmg = MemoryPatch.CreateFromConf(conf, "CTFProjectile_BallOfFire::Burn_SkipCenterHitRequirement");
 		patch_RevertFlamethrowers_Density_DmgScale = MemoryPatch.CreateFromConf(conf, "CTFFlameManager::GetFlameDamageScale_SkipDensityClampingFlameDamage");
 		patch_RevertFlamethrowers_Density_OnCollide = MemoryPatch.CreateFromConf(conf, "CTFFlameManager::OnCollide_SkipDensityClampingFlameDamage");
-		patch_RevertSniperQuickscopeDelay = MemoryPatch.CreateFromConf(conf, "CTFSniperRifle::CanFireCriticalShot_SniperNo200msQuickscopeDelay");
 		patch_RevertMadMilk_ChgFloatAddr = MemoryPatch.CreateFromConf(conf, "CTFWeaponBase::ApplyOnHitAttributes_Milk_HealAmount");
 		patch_RevertIronBomber_PipeHitbox = MemoryPatch.CreateFromConf(conf, "CTFWeaponBaseGun::FirePipeBomb_IronBomberHitboxRevert");
 		patch_RevertCannotDetonateStickiesWhileTaunting = MemoryPatch.CreateFromConf(conf, "CTFPipebombLauncher::SecondaryAttack_RemoveCanAttackCheck");
@@ -1168,6 +1166,7 @@ public void OnPluginStart() {
 	VALIDATE_HANDLE(dhook_CBaseCombatWeapon_Holster);
 	VALIDATE_HANDLE(dhook_CTFWeaponBase_GetSpeedMod);
 	VALIDATE_HANDLE(dhook_CTFGameRules_PlayerMayCapturePoint);
+	VALIDATE_HANDLE(dhook_CTFSniperRifle_CanFireCriticalShot);
 
 	VALIDATE_HANDLE(dhook_CTFPlayer_CanDisguise);
 	VALIDATE_HANDLE(dhook_CTFPlayer_CalculateMaxSpeed);
@@ -1198,7 +1197,6 @@ public void OnPluginStart() {
 	VALIDATE_PATCH(patch_RevertDragonsFury_CenterHitForBonusDmg);
 	VALIDATE_PATCH(patch_RevertFlamethrowers_Density_DmgScale);
 	VALIDATE_PATCH(patch_RevertFlamethrowers_Density_OnCollide);
-	VALIDATE_PATCH(patch_RevertSniperQuickscopeDelay);
 	VALIDATE_PATCH(patch_RevertMadMilk_ChgFloatAddr);
 	VALIDATE_PATCH(patch_RevertIronBomber_PipeHitbox);
 	VALIDATE_PATCH(patch_RevertCannotDetonateStickiesWhileTaunting);
@@ -1329,7 +1327,6 @@ public void OnConfigsExecuted() {
 	ToggleMemoryPatchReverts(ItemIsEnabled(Wep_DragonFury),Wep_DragonFury);
 	ToggleMemoryPatchReverts(ItemIsEnabled(Feat_Flamethrower),Feat_Flamethrower);
 	ToggleMemoryPatchReverts(ItemIsEnabled(Feat_Stickybomb),Feat_Stickybomb);
-	ToggleMemoryPatchReverts(ItemIsEnabled(Feat_SniperQuickscope),Feat_SniperQuickscope);
 	ToggleMemoryPatchReverts(ItemIsEnabled(Wep_MadMilk),Wep_MadMilk);
 	ToggleMemoryPatchReverts(ItemIsEnabled(Wep_IronBomber),Wep_IronBomber);
 	ToggleMemoryPatchReverts(ItemIsEnabled(Wep_Wrangler),Wep_Wrangler);
@@ -1409,13 +1406,6 @@ void ToggleMemoryPatchReverts(bool enable, int wep_enum) {
 				patch_RevertCannotDetonateStickiesWhileTaunting.Enable();
 			} else {
 				patch_RevertCannotDetonateStickiesWhileTaunting.Disable();
-			}
-		}
-		case Feat_SniperQuickscope: { 
-			if (enable) {
-				patch_RevertSniperQuickscopeDelay.Enable();
-			} else {
-				patch_RevertSniperQuickscopeDelay.Disable();
 			}
 		}
 		case Wep_MadMilk: {
@@ -2278,6 +2268,8 @@ public void OnEntityCreated(int entity, const char[] class) {
 	}
 	else if (StrContains(class, "tf_weapon_sniperrifle") == 0) {
 		dhook_CBaseCombatWeapon_ItemPostFrame.HookEntity(Hook_Post, entity, DHookCallback_CBaseCombatWeapon_ItemPostFrame_Post);
+		dhook_CTFSniperRifle_CanFireCriticalShot.HookEntity(Hook_Pre, entity, DHookCallback_CTFSniperRifle_CanFireCriticalShot_Pre);
+		dhook_CTFSniperRifle_CanFireCriticalShot.HookEntity(Hook_Post, entity, DHookCallback_CTFSniperRifle_CanFireCriticalShot_Post);
 
 		if (StrEqual(class, "tf_weapon_sniperrifle_decap")) {
 			dhook_CTFSniperRifleDecap_SniperRifleChargeRateMod.HookEntity(Hook_Pre, entity, DHookCallback_CTFSniperRifleDecap_SniperRifleChargeRateMod_Pre);
@@ -3604,9 +3596,7 @@ void CacheWeapons(int client, bool spawn_event) {
 				}
 				else if (StrContains(class, "tf_weapon_sniperrifle") == 0) {
 					player_weapons[client][Feat_SniperRifle] = true;
-#if defined MEMORY_PATCHES
 					player_weapons[client][Feat_SniperQuickscope] = true;
-#endif
 				}
 				else if (StrEqual(class, "tf_weapon_lunchbox")) {
 					player_weapons[client][Feat_Lunchbox] = true;					
@@ -7398,6 +7388,39 @@ MRESReturn DHookCallback_CTFRevolver_CanFireCriticalShot_Pre(int entity, DHookRe
 		// Set pTarget to NULL such that the distance check for crit fails and allows the Ambassador to headshot from any range.
 		parameters.Set(2, Address_Null);
 		return MRES_ChangedHandled;
+	}
+
+	return MRES_Ignored;
+}
+
+MRESReturn DHookCallback_CTFSniperRifle_CanFireCriticalShot_Pre(int entity, DHookReturn returnValue, DHookParam parameters) {
+	int owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
+	if (
+		ItemIsEnabled(Feat_SniperQuickscope) &&
+		parameters.Get(1) &&
+		owner > 0 &&
+		owner <= MaxClients &&
+		IsClientInGame(owner) &&
+		!players[owner].sniper_quickscope_modified
+	) {
+		players[owner].sniper_quickscope_fov_time = GetEntPropFloat(owner, Prop_Send, "m_flFOVTime");
+		players[owner].sniper_quickscope_modified = true;
+
+		SetEntPropFloat(owner, Prop_Send, "m_flFOVTime", GetGameTime() - 0.21);
+	}
+
+	return MRES_Ignored;
+}
+
+MRESReturn DHookCallback_CTFSniperRifle_CanFireCriticalShot_Post(int entity, DHookReturn returnValue, DHookParam parameters) {
+	int owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
+	if (
+		owner > 0 && 
+		owner <= MaxClients && 
+		players[owner].sniper_quickscope_modified
+	) {
+		SetEntPropFloat(owner, Prop_Send, "m_flFOVTime", players[owner].sniper_quickscope_fov_time);
+		players[owner].sniper_quickscope_modified = false;
 	}
 
 	return MRES_Ignored;

@@ -30,12 +30,6 @@
 				// this is weird, blame makesig.idc for this
 				"windows" "\x57\x8B\xF9\x8B\x0D\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x84\xC0\x0F\x85\x2A\x2A\x2A\x2A"
 			}
-			"CTFSniperRifle::CanFireCriticalShot" // search for sniper_crit_no_scope and scroll down a bit until you find 0.2
-			{
-				"library" "server"
-				"windows" "\x55\x8B\xEC\x53\x57\xFF\x75\x2A\x8B\xF9\xFF\x75"
-				"linux"	  "@_ZN14CTFSniperRifle19CanFireCriticalShotEbP11CBaseEntity"
-			}
 			"CTFFlameManager::GetFlameDamageScale"
 			{
 				"library"	"server"
@@ -334,24 +328,7 @@
 			// ║                   Sniper                     ║
 			// ╚══════════════════════════════════════════════╝
 			
-			// ================================================
-			//	Pre-February 14, 2008 Sniper Rifles Quickscope (no 200 ms quickscope delay)
-			"CTFSniperRifle::CanFireCriticalShot_SniperNo200msQuickscopeDelay"
-			{
-				"signature" "CTFSniperRifle::CanFireCriticalShot"
-				"windows"
-				{
-					"offset"	"231"
-					"verify"	"\x77\x2A" // JA rel8 to reject shots before 200 ms (observed +0x18, displacement wildcarded)
-					"patch" 	"\x90\x90" // 2x NOP to fall through to crit eligibility after the scope check
-				}
-				"linux"
-				{
-					"offset"	"366"
-					"verify"	"\x76\x86" // JBE SHORT -0x7A to allow crit eligibility once 200 ms has elapsed
-					"patch"		"\xEB\x86" // JMP SHORT -0x7A to the same success path without the 200 ms wait
-				}
-			}
+			// No patches for Sniper at the moment.
 
 			// ╔══════════════════════════════════════════════╗
 			// ║                     Spy                      ║
