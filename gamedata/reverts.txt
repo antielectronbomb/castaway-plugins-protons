@@ -354,8 +354,8 @@
 			}
 			"CTFGameRules::PlayerMayCapturePoint"
 			{
-				"windows"	"160"
-				"linux"		"161"
+				"windows"	"161"
+				"linux"		"162"
 			}
 
 			// ╔══════════════════════════════════════════════╗
